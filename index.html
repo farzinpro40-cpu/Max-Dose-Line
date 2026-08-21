@@ -1,0 +1,1487 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>DoseLine — محاسبه‌گر بالینی دوز و قطره</title>
+<meta name="theme-color" content="#1D5FD6">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="DoseLine">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* ============ DoseLine — clinical dosing & drip-rate design system ============
+   Palette:
+     --bg #F5F6F8   --surface #FFFFFF   --ink #10151F   --ink-muted #5B6472
+     --line #E2E5EA
+     --emergency #C81E3A   --antibiotic #1D5FD6   --analgesic #6D3FC0
+     --warn-bg #FFF4E5 --warn-ink #92400E   --danger-bg #FDECEC --danger-ink #B91C1C
+   Type: Vazirmatn (Farsi/UI), JetBrains Mono (numeric data — doses/rates read like monitor output)
+================================================================================ */
+
+:root {
+  --bg: #F5F6F8;
+  --surface: #FFFFFF;
+  --ink: #10151F;
+  --ink-muted: #5B6472;
+  --line: #E2E5EA;
+  --emergency: #C81E3A;
+  --emergency-bg: #FDECEE;
+  --antibiotic: #1D5FD6;
+  --antibiotic-bg: #EAF1FD;
+  --analgesic: #6D3FC0;
+  --analgesic-bg: #F1ECFB;
+  --warn-bg: #FFF4E5;
+  --warn-ink: #92400E;
+  --danger-bg: #FDECEC;
+  --danger-ink: #B91C1C;
+  --radius: 14px;
+  --font-ui: 'Vazirmatn', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+}
+
+.mono { font-family: var(--font-mono); direction: ltr; unicode-bidi: isolate; }
+
+a { color: inherit; text-decoration: none; }
+
+/* ---------- topbar ---------- */
+.topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 16px 20px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  position: sticky; top: 0; z-index: 10;
+}
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px; }
+.brand-mark { color: var(--antibiotic); display: flex; }
+.brand-text b { color: var(--antibiotic); }
+.topbar-note { font-size: 12px; color: var(--ink-muted); display: none; }
+@media (min-width: 720px) { .topbar-note { display: block; } }
+
+.shell { max-width: 880px; margin: 0 auto; padding: 28px 18px 60px; }
+
+/* ---------- hero ---------- */
+.hero { padding: 20px 4px 34px; }
+.hero-eyebrow {
+  font-family: var(--font-mono); font-size: 12px; letter-spacing: .04em;
+  color: var(--antibiotic); text-transform: uppercase; margin: 0 0 12px;
+}
+.hero-title { font-size: 30px; font-weight: 800; line-height: 1.35; margin: 0 0 14px; }
+.hero-sub { color: var(--ink-muted); font-size: 15.5px; max-width: 54ch; margin: 0; }
+
+/* ---------- category cards ---------- */
+.cat-grid { display: grid; grid-template-columns: 1fr; gap: 12px; margin-bottom: 40px; }
+@media (min-width: 640px) { .cat-grid { grid-template-columns: repeat(3, 1fr); } }
+
+.cat-card {
+  display: flex; flex-direction: column; gap: 8px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 20px; position: relative; overflow: hidden;
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+.cat-card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(16,21,31,.08); }
+.cat-card::before {
+  content: ""; position: absolute; inset-inline-start: 0; top: 0; bottom: 0; width: 4px;
+}
+.cat-card.cat-emergency::before { background: var(--emergency); }
+.cat-card.cat-antibiotic::before { background: var(--antibiotic); }
+.cat-card.cat-analgesic::before { background: var(--analgesic); }
+
+.cat-card-top { display: flex; align-items: baseline; gap: 6px; }
+.cat-count { font-family: var(--font-mono); font-size: 26px; font-weight: 700; }
+.cat-emergency .cat-count { color: var(--emergency); }
+.cat-antibiotic .cat-count { color: var(--antibiotic); }
+.cat-analgesic .cat-count { color: var(--analgesic); }
+.cat-count-label { font-size: 13px; color: var(--ink-muted); }
+.cat-fa { font-size: 19px; font-weight: 700; margin: 2px 0 0; }
+.cat-en { font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); margin: 0; direction: ltr; text-align: right; }
+.cat-cta { font-size: 13px; color: var(--ink-muted); margin-top: 8px; }
+
+/* ---------- how it works ---------- */
+.how { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px 24px; }
+.how h3 { margin: 0 0 12px; font-size: 15px; }
+.how-list { margin: 0; padding-inline-start: 20px; color: var(--ink-muted); font-size: 14.5px; }
+.how-list li { margin-bottom: 6px; }
+.how-list b { color: var(--ink); }
+
+/* ---------- back link ---------- */
+.back-link { display: inline-block; margin-bottom: 18px; font-size: 14px; color: var(--ink-muted); }
+.back-link:hover { color: var(--ink); }
+
+/* ---------- category header ---------- */
+.cat-header { padding: 6px 0 22px; border-bottom: 3px solid var(--line); margin-bottom: 20px; }
+.cat-header.cat-emergency { border-color: var(--emergency); }
+.cat-header.cat-antibiotic { border-color: var(--antibiotic); }
+.cat-header.cat-analgesic { border-color: var(--analgesic); }
+.cat-header-en { font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); margin: 0 0 4px; direction: ltr; text-align: right; }
+.cat-header h1 { margin: 0; font-size: 26px; }
+
+/* ---------- drug list rows ---------- */
+.drug-list { display: flex; flex-direction: column; gap: 8px; }
+.drug-row {
+  display: flex; align-items: center; gap: 14px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+  padding: 14px 16px; transition: border-color .15s ease, background .15s ease;
+}
+.drug-row:hover { border-color: var(--antibiotic); background: #FBFCFF; }
+.drug-row-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.drug-name-fa { font-weight: 700; font-size: 15.5px; }
+.drug-name-en { font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); direction: ltr; text-align: right; }
+.drug-row-meta { display: flex; gap: 6px; flex-wrap: wrap; }
+.pill {
+  font-size: 11.5px; padding: 4px 9px; border-radius: 100px; white-space: nowrap;
+  background: var(--bg); border: 1px solid var(--line); color: var(--ink-muted);
+}
+.drug-row-arrow { color: var(--ink-muted); }
+
+/* ---------- drug detail header ---------- */
+.drug-header { padding: 4px 0 20px; border-bottom: 3px solid var(--line); margin-bottom: 22px; }
+.drug-header.cat-emergency { border-color: var(--emergency); }
+.drug-header.cat-antibiotic { border-color: var(--antibiotic); }
+.drug-header.cat-analgesic { border-color: var(--analgesic); }
+.drug-header-en { font-family: var(--font-mono); font-size: 12.5px; color: var(--ink-muted); margin: 0 0 6px; direction: ltr; text-align: right; }
+.drug-header h1 { margin: 0; font-size: 27px; }
+
+/* ---------- profile grid ---------- */
+.profile-grid { display: grid; grid-template-columns: 1fr; gap: 12px; margin-bottom: 24px; }
+@media (min-width: 700px) { .profile-grid { grid-template-columns: 1fr 1fr; } }
+
+.profile-card {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 18px 20px;
+}
+.profile-card-title {
+  font-size: 12.5px; text-transform: uppercase; letter-spacing: .03em;
+  color: var(--ink-muted); margin: 0 0 14px; font-weight: 700;
+}
+.kv { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.kv > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.kv dt { color: var(--ink-muted); font-size: 13.5px; white-space: nowrap; }
+.kv dd { margin: 0; font-weight: 600; font-size: 14px; text-align: left; }
+.kv-note { font-size: 12.5px; color: var(--ink-muted); background: var(--bg); padding: 8px 10px; border-radius: 8px; margin-top: 2px; }
+.warn-ink { color: var(--danger-ink); }
+.muted { color: var(--ink-muted); font-size: 14px; margin: 0; }
+.onset-note { font-size: 13px; color: var(--ink-muted); margin: 12px 0 0; border-top: 1px dashed var(--line); padding-top: 10px; }
+
+.carrier-box {
+  margin-top: 12px; padding: 10px 12px; border-radius: 10px;
+  background: var(--antibiotic-bg); display: flex; flex-direction: column; gap: 2px;
+}
+.carrier-label { font-size: 11.5px; color: var(--ink-muted); }
+.carrier-value { font-size: 13.5px; font-weight: 600; }
+
+.danger-card { background: var(--danger-bg); border-color: #F5C6C6; }
+.danger-card p { margin: 0 0 12px; font-size: 14px; }
+.key-warning {
+  display: flex; gap: 8px; align-items: flex-start;
+  background: var(--surface); border: 1px solid #F0AFAF; border-radius: 10px;
+  padding: 10px 12px; font-size: 13px; color: var(--danger-ink); font-weight: 600;
+}
+.key-warning-icon { flex-shrink: 0; }
+
+/* ---------- calculator panel ---------- */
+.calc-panel {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 22px; margin-top: 8px;
+}
+.calc-title { font-size: 17px; margin: 0 0 18px; }
+.calc-sub { font-size: 12.5px; color: var(--ink-muted); margin: -12px 0 18px; font-family: var(--font-mono); direction: ltr; text-align: right; }
+.general-drip-panel { border-color: var(--analgesic); border-width: 1.5px; }
+.calc-body { display: grid; grid-template-columns: 1fr; gap: 20px; align-items: start; }
+@media (min-width: 760px) { .calc-body { grid-template-columns: 1.1fr 1.1fr 0.8fr; } }
+
+.calc-inputs { display: flex; flex-direction: column; gap: 12px; }
+.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-muted); }
+.field input {
+  font-family: var(--font-mono); font-size: 15px; padding: 10px 12px;
+  border: 1.5px solid var(--line); border-radius: 9px; background: var(--bg); color: var(--ink);
+  direction: ltr; text-align: right;
+}
+.field input:focus { outline: none; border-color: var(--antibiotic); background: var(--surface); }
+
+.btn-calc {
+  margin-top: 4px; padding: 12px 16px; border: none; border-radius: 10px;
+  background: var(--ink); color: #fff; font-family: var(--font-ui); font-weight: 700;
+  font-size: 14.5px; cursor: pointer; transition: opacity .15s ease;
+}
+.btn-calc:hover { opacity: .88; }
+.btn-calc:focus-visible { outline: 2px solid var(--antibiotic); outline-offset: 2px; }
+
+.calc-output {
+  background: var(--bg); border-radius: 12px; padding: 16px; min-height: 120px;
+  display: flex; flex-direction: column; gap: 10px; justify-content: center;
+}
+.output-placeholder { color: var(--ink-muted); font-size: 13.5px; text-align: center; }
+.out-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.out-label { font-size: 12.5px; color: var(--ink-muted); }
+.out-value { font-family: var(--font-mono); font-size: 18px; font-weight: 700; direction: ltr; text-align: left; }
+.out-warning {
+  background: var(--warn-bg); color: var(--warn-ink); border-radius: 8px; padding: 9px 11px;
+  font-size: 12.5px; font-weight: 600;
+}
+.out-danger { background: var(--danger-bg); color: var(--danger-ink); }
+
+/* ---------- signature: drip gauge ---------- */
+.drip-gauge-wrap {
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  padding: 10px; justify-self: center;
+}
+.drip-gauge { display: block; }
+#fillRect { transition: height 0.4s ease, y 0.4s ease; }
+#drop { }
+@keyframes dropFall {
+  0%   { cy: 20; opacity: 0; }
+  10%  { opacity: 1; }
+  85%  { opacity: 1; }
+  100% { cy: 88; opacity: 0; }
+}
+.drip-readout { text-align: center; }
+.drip-readout-num { display: block; font-family: var(--font-mono); font-size: 24px; font-weight: 700; color: var(--antibiotic); }
+.drip-readout-label { font-size: 11px; color: var(--ink-muted); font-family: var(--font-mono); }
+
+/* ---------- footer ---------- */
+.foot { border-top: 1px solid var(--line); margin-top: 40px; background: var(--surface); }
+.foot-inner { max-width: 880px; margin: 0 auto; padding: 18px; font-size: 12px; color: var(--ink-muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  #fillRect, #drop { transition: none; animation: none; }
+}
+
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a href="#/" class="brand">
+    <span class="brand-mark" aria-hidden="true">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+        <path d="M12 2C12 2 5 10.5 5 15.5C5 19.6421 8.13401 22 12 22C15.866 22 19 19.6421 19 15.5C19 10.5 12 2 12 2Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+      </svg>
+    </span>
+    <span class="brand-text">Dose<b>Line</b></span>
+  </a>
+  <div class="topbar-note" id="online-badge"></div>
+</header>
+
+<main class="shell" id="app">
+</main>
+
+<footer class="foot">
+  <div class="foot-inner">
+    <p><strong>⚠️ هشدار بالینی:</strong> این ابزار برای آموزش پرستاری طراحی شده. تمام مقادیر پیش از استفاده بالینی واقعی باید توسط پرستار دوم/داروساز و طبق پروتکل فعلی بیمارستان، نسخه پزشک، و منابع معتبر (Lexicomp، UpToDate و غیره) بررسی و تأیید شوند.</p>
+  </div>
+</footer>
+
+<script>
+// Auto-generated from database.py seed data — the single source of truth for drug reference data.
+const DRUGS = [
+  {
+    "id": 1,
+    "name_en": "Epinephrine (Adrenaline)",
+    "name_fa": "اپی‌نفرین (آدرنالین)",
+    "category": "emergency",
+    "drug_class": "Catecholamine / vasopressor",
+    "form": "prefilled_syringe / ampoule",
+    "concentration_value": 1.0,
+    "concentration_unit": "mg/10mL (1:10,000) prefilled syringe, used for cardiac arrest",
+    "effective_conc_value": 0.1,
+    "effective_conc_unit": "mg/mL",
+    "needs_reconstitution": 0,
+    "diluent": null,
+    "reconstitution_volume_mL": null,
+    "reconstitution_note": "Cardiac arrest: use the 1:10,000 (0.1 mg/mL) prefilled syringe undiluted, IV push.",
+    "carrier_fluid": "For infusion: dilute in NS or D5W to 4 mg/250 mL (16 mcg/mL)",
+    "route": "iv_push_or_infusion",
+    "dose_type": "fixed_bolus",
+    "dose_value": 1.0,
+    "dose_unit": "mg",
+    "dose_max_value": 1.0,
+    "dose_max_unit": "mg per push (repeat q3-5min in arrest)",
+    "dose_max_is_per_kg": null,
+    "infusion_min_rate": 1.0,
+    "infusion_max_rate": 10.0,
+    "onset_note": "Immediate onset IV; repeat every 3–5 min during CPR per ACLS.",
+    "toxicity_signs": "Severe hypertension, reflex bradycardia or tachyarrhythmia, ventricular arrhythmias, myocardial ischemia, anxiety, tremor, pulmonary edema.",
+    "key_warning": "NEVER confuse the 1:1,000 and 1:10,000 concentrations — this is a classic fatal medication error. Verify concentration on every ampoule/syringe.",
+    "reference_note": "ACLS / standard emergency cart protocols"
+  },
+  {
+    "id": 2,
+    "name_en": "Amiodarone",
+    "name_fa": "آمیودارون",
+    "category": "emergency",
+    "drug_class": "Class III antiarrhythmic",
+    "form": "ampoule",
+    "concentration_value": 50.0,
+    "concentration_unit": "mg/mL",
+    "effective_conc_value": 50.0,
+    "effective_conc_unit": "mg/mL",
+    "needs_reconstitution": 0,
+    "diluent": null,
+    "reconstitution_volume_mL": null,
+    "reconstitution_note": "Do not mix with other drugs in the same line.",
+    "carrier_fluid": "D5W only (incompatible with normal saline for infusion — precipitates)",
+    "route": "iv_push_or_infusion",
+    "dose_type": "fixed_bolus",
+    "dose_value": 300.0,
+    "dose_unit": "mg",
+    "dose_max_value": 300.0,
+    "dose_max_unit": "mg first dose; 150 mg repeat",
+    "dose_max_is_per_kg": null,
+    "infusion_min_rate": 1.0,
+    "infusion_max_rate": 1.0,
+    "onset_note": "Pulseless VT/VF: 300 mg IV push, may repeat 150 mg. Maintenance infusion 1 mg/min x6h then 0.5 mg/min.",
+    "toxicity_signs": "Hypotension, bradycardia, QT prolongation/torsades, pulmonary toxicity (chronic), hepatotoxicity, thyroid dysfunction (chronic).",
+    "key_warning": "Use an in-line filter for infusion per most protocols; monitor QTc continuously; only D5W is compatible for the drip.",
+    "reference_note": "ACLS pulseless arrest protocol"
+  },
+  {
+    "id": 3,
+    "name_en": "Atropine Sulfate",
+    "name_fa": "آتروپین",
+    "category": "emergency",
+    "drug_class": "Anticholinergic",
+    "form": "prefilled_syringe",
+    "concentration_value": 1.0,
+    "concentration_unit": "mg/10mL prefilled syringe",
+    "effective_conc_value": 0.1,
+    "effective_conc_unit": "mg/mL",
+    "needs_reconstitution": 0,
+    "diluent": null,
+    "reconstitution_volume_mL": null,
+    "reconstitution_note": null,
+    "carrier_fluid": null,
+    "route": "iv_push_bolus",
+    "dose_type": "fixed_bolus",
+    "dose_value": 1.0,
+    "dose_unit": "mg",
+    "dose_max_value": 3.0,
+    "dose_max_unit": "mg total (max cumulative dose)",
+    "dose_max_is_per_kg": null,
+    "infusion_min_rate": null,
+    "infusion_max_rate": null,
+    "onset_note": "Symptomatic bradycardia: 1 mg IV push q3-5min, max total 3 mg.",
+    "toxicity_signs": "Tachycardia, dry mouth, blurred vision, urinary retention, hyperthermia, delirium/confusion, flushed skin.",
+    "key_warning": "Doses <0.5 mg can paradoxically worsen bradycardia. Not effective for infranodal (Mobitz II / 3rd-degree wide-complex) block — prepare for pacing.",
+    "reference_note": "ACLS bradycardia algorithm"
+  },
+  {
+    "id": 4,
+    "name_en": "Sodium Bicarbonate",
+    "name_fa": "سدیم بیکربنات",
+    "category": "emergency",
+    "drug_class": "Alkalinizing agent",
+    "form": "prefilled_syringe",
+    "concentration_value": 8.4,
+    "concentration_unit": "% solution",
+    "effective_conc_value": 1.0,
+    "effective_conc_unit": "mEq/mL",
+    "needs_reconstitution": 0,
+    "diluent": null,
+    "reconstitution_volume_mL": null,
+    "reconstitution_note": "Never mix in the same line as calcium salts or catecholamines (precipitation/inactivation).",
+    "carrier_fluid": null,
+    "route": "iv_push_bolus",
+    "dose_type": "weight_based_bolus",
+    "dose_value": 1.0,
+    "dose_unit": "mEq/kg",
+    "dose_max_value": 50.0,
+    "dose_max_unit": "mEq per dose",
+    "dose_max_is_per_kg": null,
+    "infusion_min_rate": null,
+    "infusion_max_rate": null,
+    "onset_note": "Used in prolonged arrest, hyperkalemia, TCA overdose, severe metabolic acidosis.",
+    "toxicity_signs": "Metabolic alkalosis, hypernatremia, hypokalemia, fluid overload, tissue necrosis if extravasated.",
+    "key_warning": "Flush the line thoroughly before/after — precipitates with calcium and catecholamines.",
+    "reference_note": "ACLS special-situation cardiac arrest protocol"
+  },
+  {
+    "id": 5,
+    "name_en": "Calcium Gluconate",
+    "name_fa": "کلسیم گلوکونات",
+    "category": "emergency",
+    "drug_class": "Electrolyte replacement / cardioprotectant",
+    "form": "ampoule",
+    "concentration_value": 10.0,
+    "concentration_unit": "% solution",
+    "effective_conc_value": 100.0,
+    "effective_conc_unit": "mg/mL",
+    "needs_reconstitution": 0,
+    "diluent": null,
+    "reconstitution_volume_mL": null,
+    "reconstitution_note": null,
+    "carrier_fluid": "May dilute in D5W or NS for slow infusion",
+    "route": "iv_push_or_infusion",
+    "dose_type": "fixed_bolus",
+    "dose_value": 1000.0,
+    "dose_unit": "mg (10 mL of 10%)",
+    "dose_max_value": 3000.0,
+    "dose_max_unit": "mg per dose",
+    "dose_max_is_per_kg": null,
+    "infusion_min_rate": null,
+    "infusion_max_rate": null,
+    "onset_note": "Hyperkalemia with ECG changes, calcium-channel-blocker toxicity, hypocalcemia, hypermagnesemia.",
+    "toxicity_signs": "Bradycardia/arrhythmia if pushed too fast, hypercalcemia (confusion, constipation, polyuria), tissue necrosis on extravasation.",
+    "key_warning": "Push slowly (over ≥5 min) with cardiac monitoring. Incompatible in the same line as sodium bicarbonate.",
+    "reference_note": "ACLS hyperkalemia / CCB-toxicity protocol"
+  },
+  {
+    "id": 6,
+    "name_en": "Norepinephrine",
+    "name_fa": "نوراپی‌نفرین",
+    "category": "emergency",
+    "drug_class": "Vasopressor (alpha-1 agonist)",
+    "form": "ampoule",
+    "concentration_value": 4.0,
+    "concentration_unit": "mg/4mL ampoule",
+    "effective_conc_value": 1.0,
+    "effective_conc_unit": "mg/mL",
+    "needs_reconstitution": 1,
+    "diluent": "D5W preferred (NS acceptable)",
+    "reconstitution_volume_mL": 250.0,
+    "reconstitution_note": "Typical mix: 4 mg in 250 mL D5W = 16 mcg/mL.",
+    "carrier_fluid": "D5W 250 mL (16 mcg/mL standard concentration)",
+    "route": "iv_infusion",
+    "dose_type": "infusion_weight_rate",
+    "dose_value": 0.05,
+    "dose_unit": "mcg/kg/min",
+    "dose_max_value": 3.0,
+    "dose_max_unit": "mcg/kg/min",
+    "dose_max_is_per_kg": null,
+    "infusion_min_rate": 0.05,
+    "infusion_max_rate": 3.0,
+    "onset_note": "Titrate to MAP goal (commonly ≥65 mmHg) in septic/cardiogenic shock.",
+    "toxicity_signs": "Severe hypertension, reflex bradycardia, peripheral/digital ischemia, arrhythmia, tissue necrosis on extravasation.",
+    "key_warning": "Should run through a central line where possible — high risk of extravasation necrosis peripherally. Never bolus.",
+    "reference_note": "Surviving Sepsis / vasopressor infusion protocol"
+  },
+  {
+    "id": 7,
+    "name_en": "Dopamine",
+    "name_fa": "دوپامین",
+    "category": "emergency",
+    "drug_class": "Catecholamine (dose-dependent receptor activity)",
+    "form": "ampoule",
+    "concentration_value": 200.0,
+    "concentration_unit": "mg/5mL ampoule",
+    "effective_conc_value": 40.0,
+    "effective_conc_unit": "mg/mL",
+    "needs_reconstitution": 1,
+    "diluent": "D5W or NS",
+    "reconstitution_volume_mL": 250.0,
+    "reconstitution_note": "Typical mix: 400 mg in 250 mL = 1600 mcg/mL.",
+    "carrier_fluid": "D5W 250 mL (1600 mcg/mL standard concentration)",
+    "route": "iv_infusion",
+    "dose_type": "infusion_weight_rate",
+    "dose_value": 2.0,
+    "dose_unit": "mcg/kg/min",
+    "dose_max_value": 20.0,
+    "dose_max_unit": "mcg/kg/min",
+    "dose_max_is_per_kg": null,
+    "infusion_min_rate": 2.0,
+    "infusion_max_rate": 20.0,
+    "onset_note": "Low dose (~2-5) renal/mesenteric; moderate (~5-10) inotropic/chronotropic; high (>10) vasopressor.",
+    "toxicity_signs": "Tachyarrhythmia, hypertension, myocardial ischemia, nausea/vomiting, extravasation necrosis.",
+    "key_warning": "Central line preferred; correct hypovolemia before starting. Do not mix with sodium bicarbonate (inactivates).",
+    "reference_note": "ACLS shock / vasopressor protocol"
+  },
+  {
+    "id": 8,
+    "name_en": "Magnesium Sulfate",
+    "name_fa": "منیزیم سولفات",
+    "category": "emergency",
+    "drug_class": "Electrolyte / antiarrhythmic",
+    "form": "vial",
+    "concentration_value": 500.0,
+    "concentration_unit": "mg/mL (50% solution)",
+    "effective_conc_value": 500.0,
+    "effective_conc_unit": "mg/mL",
+    "needs_reconstitution": 1,
+    "diluent": "D5W or NS",
+    "reconstitution_volume_mL": 100.0,
+    "reconstitution_note": "Dilute before slow infusion; the undiluted 50% solution is only pushed directly in cardiac-arrest torsades.",
+    "carrier_fluid": "NS or D5W 50–100 mL for infusion",
+    "route": "iv_push_or_infusion",
+    "dose_type": "fixed_bolus",
+    "dose_value": 2000.0,
+    "dose_unit": "mg (2 g)",
+    "dose_max_value": 4000.0,
+    "dose_max_unit": "mg per dose",
+    "dose_max_is_per_kg": null,
+    "infusion_min_rate": null,
+    "infusion_max_rate": null,
+    "onset_note": "Torsades de pointes, refractory VF/VT, severe asthma, eclampsia.",
+    "toxicity_signs": "Loss of deep tendon reflexes, respiratory depression, flushing/hypotension, cardiac arrest at very high levels.",
+    "key_warning": "Have calcium gluconate at the bedside as the antidote for magnesium toxicity. Monitor DTRs and respiratory rate.",
+    "reference_note": "ACLS torsades / eclampsia protocol"
+  },
+  {
+    "id": 9,
+    "name_en": "Ceftriaxone",
+    "name_fa": "سفتریاکسون",
+    "category": "antibiotic",
+    "drug_class": "3rd-generation cephalosporin",
+    "form": "vial",
+    "concentration_value": 1000.0,
+    "concentration_unit": "mg powder (1 g vial)",
+    "effective_conc_value": 100.0,
+    "effective_conc_unit": "mg/mL",
+    "needs_reconstitution": 1,
+    "diluent": "Sterile Water for Injection",
+    "reconstitution_volume_mL": 10.0,
+    "reconstitution_note": "Reconstitute 1 g with 10 mL SWI → 100 mg/mL for IV push, or further dilute per pharmacy for infusion bag.",
+    "carrier_fluid": "NS or D5W 50–100 mL for infusion (never with calcium-containing solutions incl. Ringer's/TPN — fatal precipitation risk in neonates)",
+    "route": "iv_push_or_infusion",
+    "dose_type": "weight_based_bolus",
+    "dose_value": 50.0,
+    "dose_unit": "mg/kg/day (adult fixed 1-2g q24h)",
+    "dose_max_value": 4000.0,
+    "dose_max_unit": "mg/day",
+    "dose_max_is_per_kg": null,
+    "infusion_min_rate": null,
+    "infusion_max_rate": null,
+    "onset_note": "Infuse over 30 min if diluted; slow IV push over ≥2-4 min if undiluted.",
+    "toxicity_signs": "Biliary sludging/pseudolithiasis, hypersensitivity/anaphylaxis, C. difficile colitis, kernicterus risk in neonates.",
+    "key_warning": "NEVER co-administer with IV calcium (including via Y-site, or within 48h in neonates) — risk of fatal precipitate in lungs/kidneys.",
+    "reference_note": "Standard hospital antimicrobial formulary"
+  },
+  {
+    "id": 10,
+    "name_en": "Vancomycin",
+    "name_fa": "ونکومایسین",
+    "category": "antibiotic",
+    "drug_class": "Glycopeptide",
+    "form": "vial",
+    "concentration_value": 500.0,
+    "concentration_unit": "mg powder (500 mg vial)",
+    "effective_conc_value": 50.0,
+    "effective_conc_unit": "mg/mL",
+    "needs_reconstitution": 1,
+    "diluent": "Sterile Water for Injection",
+    "reconstitution_volume_mL": 10.0,
+    "reconstitution_note": "Reconstitute to 50 mg/mL, then further dilute to ≤5 mg/mL for infusion.",
+    "carrier_fluid": "NS or D5W, diluted to a max concentration of 5 mg/mL",
+    "route": "iv_infusion",
+    "dose_type": "weight_based_bolus",
+    "dose_value": 15.0,
+    "dose_unit": "mg/kg/dose (q8-12h, per levels)",
+    "dose_max_value": 2000.0,
+    "dose_max_unit": "mg/dose (typical cap — individualize by levels)",
+    "dose_max_is_per_kg": null,
+    "infusion_min_rate": null,
+    "infusion_max_rate": null,
+    "onset_note": "Infuse over ≥60 min; rate should not exceed 10 mg/min to avoid Red Man Syndrome.",
+    "toxicity_signs": "Red Man Syndrome (flushing, pruritus — infusion reaction, not allergy), nephrotoxicity, ototoxicity, thrombophlebitis.",
+    "key_warning": "NEVER IV push — infusion only, minimum 60 min. Monitor trough levels and renal function.",
+    "reference_note": "Standard hospital antimicrobial formulary / therapeutic drug monitoring protocol"
+  },
+  {
+    "id": 11,
+    "name_en": "Piperacillin-Tazobactam",
+    "name_fa": "پیپراسیلین-تازوباکتام",
+    "category": "antibiotic",
+    "drug_class": "Extended-spectrum penicillin + beta-lactamase inhibitor",
+    "form": "vial",
+    "concentration_value": 4500.0,
+    "concentration_unit": "mg powder (4g/0.5g combined vial)",
+    "effective_conc_value": 225.0,
+    "effective_conc_unit": "mg/mL",
+    "needs_reconstitution": 1,
+    "diluent": "NS or Sterile Water",
+    "reconstitution_volume_mL": 20.0,
+    "reconstitution_note": "Reconstitute to 225 mg/mL, then dilute into the infusion bag per pharmacy.",
+    "carrier_fluid": "NS or D5W 100–150 mL",
+    "route": "iv_infusion",
+    "dose_type": "fixed_bolus",
+    "dose_value": 4500.0,
+    "dose_unit": "mg (q6-8h)",
+    "dose_max_value": 18000.0,
+    "dose_max_unit": "mg/day",
+    "dose_max_is_per_kg": null,
+    "infusion_min_rate": null,
+    "infusion_max_rate": null,
+    "onset_note": "Standard infusion over 30 min; extended/4h infusion protocols used in some ICUs for severe infection.",
+    "toxicity_signs": "Hypersensitivity/anaphylaxis (penicillin allergy cross-reactivity), seizures (high dose/renal impairment), electrolyte disturbance (hypokalemia), C. diff colitis.",
+    "key_warning": "Screen for penicillin allergy before administration. Incompatible with aminoglycosides in the same line (inactivates them).",
+    "reference_note": "Standard hospital antimicrobial formulary"
+  },
+  {
+    "id": 12,
+    "name_en": "Gentamicin",
+    "name_fa": "جنتامایسین",
+    "category": "antibiotic",
+    "drug_class": "Aminoglycoside",
+    "form": "ampoule",
+    "concentration_value": 40.0,
+    "concentration_unit": "mg/mL",
+    "effective_conc_value": 40.0,
+    "effective_conc_unit": "mg/mL",
+    "needs_reconstitution": 0,
+    "diluent": null,
+    "reconstitution_volume_mL": null,
+    "reconstitution_note": "Dilute the drawn-up dose into a small-volume infusion bag before administration.",
+    "carrier_fluid": "NS or D5W 50–100 mL",
+    "route": "iv_infusion",
+    "dose_type": "weight_based_bolus",
+    "dose_value": 5.0,
+    "dose_unit": "mg/kg/day (once-daily dosing, per protocol)",
+    "dose_max_value": 7.0,
+    "dose_max_unit": "mg/kg/day",
+    "dose_max_is_per_kg": 1,
+    "infusion_min_rate": null,
+    "infusion_max_rate": null,
+    "onset_note": "Infuse over 30-60 min. Peak/trough levels guide ongoing dosing.",
+    "toxicity_signs": "Nephrotoxicity, ototoxicity (vestibular/cochlear, may be irreversible), neuromuscular blockade at high doses.",
+    "key_warning": "Monitor renal function and drug levels closely; avoid concurrent nephrotoxic/ototoxic agents (e.g., vancomycin, loop diuretics) when possible.",
+    "reference_note": "Standard hospital antimicrobial formulary / TDM protocol"
+  },
+  {
+    "id": 13,
+    "name_en": "Azithromycin (IV)",
+    "name_fa": "آزیترومایسین",
+    "category": "antibiotic",
+    "drug_class": "Macrolide",
+    "form": "vial",
+    "concentration_value": 500.0,
+    "concentration_unit": "mg powder (500 mg vial)",
+    "effective_conc_value": 100.0,
+    "effective_conc_unit": "mg/mL",
+    "needs_reconstitution": 1,
+    "diluent": "Sterile Water for Injection",
+    "reconstitution_volume_mL": 5.0,
+    "reconstitution_note": "Reconstitute to 100 mg/mL, then further dilute for infusion.",
+    "carrier_fluid": "NS or D5W 250 mL (≤2 mg/mL final concentration)",
+    "route": "iv_infusion",
+    "dose_type": "fixed_bolus",
+    "dose_value": 500.0,
+    "dose_unit": "mg once daily",
+    "dose_max_value": 500.0,
+    "dose_max_unit": "mg/day (IV)",
+    "dose_max_is_per_kg": null,
+    "infusion_min_rate": null,
+    "infusion_max_rate": null,
+    "onset_note": "Infuse over 1 hr (2 mg/mL conc.) or 3 hr (1 mg/mL conc.) — never faster, risk of phlebitis.",
+    "toxicity_signs": "QT prolongation, GI upset, hepatotoxicity, injection-site phlebitis if infused too fast.",
+    "key_warning": "NEVER IV push or bolus — infusion only. Check for QT-prolonging co-medications.",
+    "reference_note": "Standard hospital antimicrobial formulary"
+  },
+  {
+    "id": 14,
+    "name_en": "Meropenem",
+    "name_fa": "مروپنم",
+    "category": "antibiotic",
+    "drug_class": "Carbapenem",
+    "form": "vial",
+    "concentration_value": 1000.0,
+    "concentration_unit": "mg powder (1 g vial)",
+    "effective_conc_value": 50.0,
+    "effective_conc_unit": "mg/mL",
+    "needs_reconstitution": 1,
+    "diluent": "Sterile Water for Injection",
+    "reconstitution_volume_mL": 20.0,
+    "reconstitution_note": "For IV push: reconstitute to 50 mg/mL. For infusion, further dilute in bag.",
+    "carrier_fluid": "NS or D5W 50–100 mL",
+    "route": "iv_push_or_infusion",
+    "dose_type": "fixed_bolus",
+    "dose_value": 1000.0,
+    "dose_unit": "mg (q8h, up to 2g q8h for meningitis/severe infection)",
+    "dose_max_value": 6000.0,
+    "dose_max_unit": "mg/day",
+    "dose_max_is_per_kg": null,
+    "infusion_min_rate": null,
+    "infusion_max_rate": null,
+    "onset_note": "IV push over 3-5 min, or infusion over 15-30 min (extended 3h infusion used in some ICU protocols).",
+    "toxicity_signs": "Seizures (especially renal impairment/high dose), hypersensitivity, C. diff colitis, thrombocytopenia.",
+    "key_warning": "Reduces valproic acid levels significantly — avoid combination if possible (seizure risk in patients on valproate).",
+    "reference_note": "Standard hospital antimicrobial formulary"
+  },
+  {
+    "id": 15,
+    "name_en": "Morphine Sulfate",
+    "name_fa": "مورفین",
+    "category": "analgesic",
+    "drug_class": "Opioid agonist",
+    "form": "ampoule",
+    "concentration_value": 10.0,
+    "concentration_unit": "mg/mL",
+    "effective_conc_value": 10.0,
+    "effective_conc_unit": "mg/mL",
+    "needs_reconstitution": 0,
+    "diluent": null,
+    "reconstitution_volume_mL": null,
+    "reconstitution_note": "May dilute with NS to 1 mg/mL for slow IV push for finer titration.",
+    "carrier_fluid": "NS or D5W for PCA/continuous infusion per pharmacy",
+    "route": "iv_push_or_infusion",
+    "dose_type": "fixed_bolus",
+    "dose_value": 2.0,
+    "dose_unit": "mg (titrate 2-4 mg q5-15min)",
+    "dose_max_value": 10.0,
+    "dose_max_unit": "mg per initial dose (adult, opioid-naive)",
+    "dose_max_is_per_kg": null,
+    "infusion_min_rate": null,
+    "infusion_max_rate": null,
+    "onset_note": "IV onset ~5 min, peak 20 min. Push slowly over 2-5 min.",
+    "toxicity_signs": "Respiratory depression (hallmark), sedation/coma, pinpoint pupils (miosis), hypotension, bradycardia.",
+    "key_warning": "Have naloxone immediately available. Continuous pulse-ox/respiratory monitoring, especially in opioid-naive patients.",
+    "reference_note": "Standard hospital acute-pain / opioid protocol"
+  },
+  {
+    "id": 16,
+    "name_en": "Fentanyl",
+    "name_fa": "فنتانیل",
+    "category": "analgesic",
+    "drug_class": "Opioid agonist (synthetic)",
+    "form": "ampoule",
+    "concentration_value": 50.0,
+    "concentration_unit": "mcg/mL",
+    "effective_conc_value": 50.0,
+    "effective_conc_unit": "mcg/mL",
+    "needs_reconstitution": 0,
+    "diluent": null,
+    "reconstitution_volume_mL": null,
+    "reconstitution_note": null,
+    "carrier_fluid": "NS or D5W for continuous infusion",
+    "route": "iv_push_or_infusion",
+    "dose_type": "fixed_bolus",
+    "dose_value": 25.0,
+    "dose_unit": "mcg (titrate 25-50 mcg q5-10min)",
+    "dose_max_value": 100.0,
+    "dose_max_unit": "mcg per initial dose (adult)",
+    "dose_max_is_per_kg": null,
+    "infusion_min_rate": 0.5,
+    "infusion_max_rate": 2.0,
+    "onset_note": "IV onset <2 min, very short duration (30-60 min) — differs sharply from morphine.",
+    "toxicity_signs": "Respiratory depression (rapid onset), chest wall rigidity at high/rapid doses, bradycardia, sedation.",
+    "key_warning": "100x more potent than morphine by weight — triple-check the dose unit (mcg, not mg). Rapid IV push can cause rigid chest syndrome.",
+    "reference_note": "Standard hospital acute-pain / procedural sedation protocol"
+  },
+  {
+    "id": 17,
+    "name_en": "Ketorolac",
+    "name_fa": "کتورولاک",
+    "category": "analgesic",
+    "drug_class": "NSAID",
+    "form": "ampoule",
+    "concentration_value": 30.0,
+    "concentration_unit": "mg/mL",
+    "effective_conc_value": 30.0,
+    "effective_conc_unit": "mg/mL",
+    "needs_reconstitution": 0,
+    "diluent": null,
+    "reconstitution_volume_mL": null,
+    "reconstitution_note": null,
+    "carrier_fluid": null,
+    "route": "iv_push_bolus",
+    "dose_type": "fixed_bolus",
+    "dose_value": 15.0,
+    "dose_unit": "mg (adult <65y); 15mg if ≥65y/renal impairment",
+    "dose_max_value": 30.0,
+    "dose_max_unit": "mg per dose; 120 mg/day max, max 5 days total",
+    "dose_max_is_per_kg": null,
+    "infusion_min_rate": null,
+    "infusion_max_rate": null,
+    "onset_note": "IV push over ≥15 seconds. Max combined duration (all routes) is 5 days.",
+    "toxicity_signs": "GI bleeding/perforation, acute kidney injury, platelet dysfunction/bleeding, hypersensitivity.",
+    "key_warning": "Contraindicated in active GI bleed, significant renal impairment, and prior to major surgery due to bleeding risk. Never exceed 5-day total duration.",
+    "reference_note": "Standard hospital acute-pain / NSAID protocol"
+  },
+  {
+    "id": 18,
+    "name_en": "Acetaminophen (Paracetamol) IV",
+    "name_fa": "استامینوفن وریدی",
+    "category": "analgesic",
+    "drug_class": "Non-opioid analgesic/antipyretic",
+    "form": "bag (premixed)",
+    "concentration_value": 10.0,
+    "concentration_unit": "mg/mL (1000mg/100mL premixed bag)",
+    "effective_conc_value": 10.0,
+    "effective_conc_unit": "mg/mL",
+    "needs_reconstitution": 0,
+    "diluent": null,
+    "reconstitution_volume_mL": null,
+    "reconstitution_note": "Ready-to-use premixed bag; do not add other drugs.",
+    "carrier_fluid": "Premixed — administer as supplied",
+    "route": "iv_infusion",
+    "dose_type": "weight_based_bolus",
+    "dose_value": 15.0,
+    "dose_unit": "mg/kg (adult ≥50kg: fixed 1000mg q6h)",
+    "dose_max_value": 4000.0,
+    "dose_max_unit": "mg/day (≤50kg: 75 mg/kg/day max)",
+    "dose_max_is_per_kg": null,
+    "infusion_min_rate": null,
+    "infusion_max_rate": null,
+    "onset_note": "Infuse over 15 minutes.",
+    "toxicity_signs": "Hepatotoxicity (dose-dependent, delayed onset — nausea/vomiting then liver failure), rare hypotension during infusion.",
+    "key_warning": "Check total daily acetaminophen from ALL sources (oral, combination products) to avoid exceeding the hepatotoxic threshold.",
+    "reference_note": "Standard hospital acute-pain protocol"
+  },
+  {
+    "id": 19,
+    "name_en": "Tramadol",
+    "name_fa": "ترامادول",
+    "category": "analgesic",
+    "drug_class": "Atypical opioid / SNRI-like analgesic",
+    "form": "ampoule",
+    "concentration_value": 50.0,
+    "concentration_unit": "mg/mL",
+    "effective_conc_value": 50.0,
+    "effective_conc_unit": "mg/mL",
+    "needs_reconstitution": 0,
+    "diluent": "NS or D5W (for infusion dilution, not powder reconstitution)",
+    "reconstitution_volume_mL": 100.0,
+    "reconstitution_note": "Dilute in 100 mL for slow infusion to reduce nausea.",
+    "carrier_fluid": "NS or D5W 100 mL",
+    "route": "iv_push_or_infusion",
+    "dose_type": "fixed_bolus",
+    "dose_value": 50.0,
+    "dose_unit": "mg (may repeat/titrate q4-6h)",
+    "dose_max_value": 400.0,
+    "dose_max_unit": "mg/day (≤300mg/day if >75y)",
+    "dose_max_is_per_kg": null,
+    "infusion_min_rate": null,
+    "infusion_max_rate": null,
+    "onset_note": "Infuse slowly over 15-20 min to reduce nausea/vomiting; avoid rapid IV push.",
+    "toxicity_signs": "Seizures (dose-dependent, risk ↑ with SSRIs/TCAs), serotonin syndrome, respiratory depression (less than pure opioids but possible), nausea.",
+    "key_warning": "Increased seizure risk with SSRIs, SNRIs, TCAs, or MAOIs — check the medication list. Risk of serotonin syndrome in combination.",
+    "reference_note": "Standard hospital acute-pain protocol"
+  },
+  {
+    "id": 20,
+    "name_en": "Diclofenac Sodium",
+    "name_fa": "دیکلوفناک",
+    "category": "analgesic",
+    "drug_class": "NSAID",
+    "form": "ampoule",
+    "concentration_value": 25.0,
+    "concentration_unit": "mg/mL",
+    "effective_conc_value": 25.0,
+    "effective_conc_unit": "mg/mL",
+    "needs_reconstitution": 0,
+    "diluent": null,
+    "reconstitution_volume_mL": null,
+    "reconstitution_note": "IM administration typical; deep IM into gluteal muscle.",
+    "carrier_fluid": null,
+    "route": "iv_push_bolus",
+    "dose_type": "fixed_bolus",
+    "dose_value": 75.0,
+    "dose_unit": "mg (deep IM, q12h)",
+    "dose_max_value": 150.0,
+    "dose_max_unit": "mg/day",
+    "dose_max_is_per_kg": null,
+    "infusion_min_rate": null,
+    "infusion_max_rate": null,
+    "onset_note": "Deep IM injection into the upper outer quadrant of the gluteus.",
+    "toxicity_signs": "GI bleeding/ulceration, acute kidney injury, hepatotoxicity, injection-site necrosis if given superficially, hypersensitivity.",
+    "key_warning": "IM only in most protocols (check local formulary re: IV use) — never subcutaneous, risk of tissue necrosis. Avoid in renal impairment/active GI bleed.",
+    "reference_note": "Standard hospital acute-pain protocol"
+  }
+];
+
+const CATEGORY_LABELS = {
+  "emergency": {
+    "fa": "ترالی اورژانس",
+    "en": "Emergency Cart"
+  },
+  "antibiotic": {
+    "fa": "آنتی‌بیوتیک‌ها",
+    "en": "Antibiotics"
+  },
+  "analgesic": {
+    "fa": "ضد دردها",
+    "en": "Analgesics"
+  }
+};
+
+</script>
+<script>
+// Clinical calculation engine — ported 1:1 from calc_engine.py.
+// Any change here should be mirrored in the Python version if that project
+// is still maintained separately, and vice versa.
+
+const MICRODRIP_FACTOR = 60; // gtt/mL, fixed for microdrip sets by definition
+
+class CalculationError extends Error {}
+
+function dropFactorGttPerML(dropFactor) {
+  return dropFactor || MICRODRIP_FACTOR;
+}
+
+function gttPerMinFromMLHr(mLPerHr, dropFactor) {
+  if (mLPerHr < 0) throw new CalculationError("Infusion rate cannot be negative.");
+  const df = dropFactorGttPerML(dropFactor);
+  return Math.round(((mLPerHr * df) / 60.0) * 10) / 10;
+}
+
+function calcGttFromVolumeTime(volumeML, timeMinutes, dropFactor) {
+  if (!volumeML || volumeML <= 0) throw new CalculationError("حجم انفوزیون باید عددی مثبت باشد.");
+  if (!timeMinutes || timeMinutes <= 0) throw new CalculationError("مدت زمان انفوزیون باید عددی مثبت باشد.");
+  const df = dropFactorGttPerML(dropFactor);
+  const gttMin = Math.round(((volumeML * df) / timeMinutes) * 10) / 10;
+  const mLHr = Math.round(((volumeML / timeMinutes) * 60.0) * 100) / 100;
+  return { gtt_per_min: gttMin, mL_per_hr: mLHr, drop_factor: df };
+}
+
+function calcWeightBasedBolus(drug, weightKg) {
+  if (!weightKg || weightKg <= 0) throw new CalculationError("وزن بیمار باید عددی مثبت باشد.");
+  if (!drug.effective_conc_value) throw new CalculationError(`${drug.name_en} غلظت مؤثر ثبت‌شده ندارد.`);
+
+  const doseMg = drug.dose_value * weightKg;
+  const result = {
+    drug_name: drug.name_en,
+    dose_type: drug.dose_type,
+    computed_dose_value: Math.round(doseMg * 100) / 100,
+    computed_dose_unit: drug.dose_unit ? drug.dose_unit.split("/")[0].trim() : "mg",
+    volume_to_draw_mL: null,
+    infusion_rate_mL_hr: null,
+    gtt_per_min: null,
+    is_above_max: false,
+    max_reference: null,
+    warnings: [],
+  };
+
+  const conc = drug.effective_conc_value;
+  result.volume_to_draw_mL = Math.round((doseMg / conc) * 100) / 100;
+
+  if (drug.dose_max_value) {
+    if (drug.dose_max_is_per_kg) {
+      const perKgRate = drug.dose_value;
+      if (perKgRate > drug.dose_max_value) {
+        result.is_above_max = true;
+        result.max_reference = `${drug.dose_max_value} ${drug.dose_max_unit || ""}`.trim();
+        result.warnings.push(
+          `⚠️ نرخ مرجع بر اساس وزن (${perKgRate} ${drug.dose_unit}) از سقف مرجع (${result.max_reference}) بیشتر است. دستور را دوباره بررسی کن.`
+        );
+      }
+    } else if (doseMg > drug.dose_max_value) {
+      result.is_above_max = true;
+      result.max_reference = `${drug.dose_max_value} ${drug.dose_max_unit || ""}`.trim();
+      result.warnings.push(
+        `⚠️ دوز محاسبه‌شده (${doseMg.toFixed(2)}) از حداکثر دوز مرجع (${result.max_reference}) بیشتر است. قبل از تجویز، دستور و وزن بیمار را دوباره بررسی کن.`
+      );
+    }
+  }
+  return result;
+}
+
+function calcFixedBolus(drug) {
+  if (!drug.effective_conc_value) throw new CalculationError(`${drug.name_en} غلظت مؤثر ثبت‌شده ندارد.`);
+  const doseValue = drug.dose_value;
+  const conc = drug.effective_conc_value;
+  const volumeML = doseValue / conc;
+  return {
+    drug_name: drug.name_en,
+    dose_type: drug.dose_type,
+    computed_dose_value: doseValue,
+    computed_dose_unit: (drug.dose_unit || "").split("(")[0].trim(),
+    volume_to_draw_mL: Math.round(volumeML * 100) / 100,
+    infusion_rate_mL_hr: null,
+    gtt_per_min: null,
+    is_above_max: false,
+    max_reference: null,
+    warnings: [],
+  };
+}
+
+function calcInfusionWeightRate(drug, weightKg, targetRate, bagTotalMg, bagTotalML, dropFactor) {
+  if (!weightKg || weightKg <= 0) throw new CalculationError("وزن بیمار باید عددی مثبت باشد.");
+  if (targetRate === null || targetRate === undefined || targetRate < 0)
+    throw new CalculationError("نرخ هدف انفوزیون باید صفر یا مثبت باشد.");
+  if (!bagTotalMg || !bagTotalML)
+    throw new CalculationError("مقدار دارو و حجم کل کیسه برای محاسبه mL/hr لازم است.");
+
+  const bagConcMgPerML = bagTotalMg / bagTotalML;
+  const unit = (drug.dose_unit || "").toLowerCase();
+  let mgPerHr;
+  if (unit.includes("mcg/kg/min")) {
+    const mcgPerMin = targetRate * weightKg;
+    mgPerHr = (mcgPerMin * 60) / 1000.0;
+  } else if (unit.includes("mg/kg/hr")) {
+    mgPerHr = targetRate * weightKg;
+  } else if (unit.includes("mg/kg/min")) {
+    mgPerHr = targetRate * weightKg * 60;
+  } else {
+    mgPerHr = targetRate * weightKg;
+  }
+
+  const mLPerHr = mgPerHr / bagConcMgPerML;
+  const gttMin = gttPerMinFromMLHr(mLPerHr, dropFactor);
+
+  const result = {
+    drug_name: drug.name_en,
+    dose_type: drug.dose_type,
+    computed_dose_value: Math.round(mgPerHr * 1000) / 1000,
+    computed_dose_unit: "mg/hr (derived)",
+    volume_to_draw_mL: null,
+    infusion_rate_mL_hr: Math.round(mLPerHr * 100) / 100,
+    gtt_per_min: gttMin,
+    is_above_max: false,
+    max_reference: null,
+    warnings: [],
+  };
+
+  if (drug.infusion_max_rate && targetRate > drug.infusion_max_rate) {
+    result.is_above_max = true;
+    result.max_reference = `${drug.infusion_max_rate} ${drug.dose_unit}`;
+    result.warnings.push(
+      `⚠️ نرخ درخواستی (${targetRate} ${drug.dose_unit}) از حداکثر نرخ مرجع (${result.max_reference}) بیشتر است. قبل از تیتراسیون دستور را بررسی کن.`
+    );
+  }
+  if (drug.infusion_min_rate && targetRate < drug.infusion_min_rate) {
+    result.warnings.push(
+      `ℹ️ نرخ درخواستی کمتر از بازه‌ی معمول شروع (${drug.infusion_min_rate}–${drug.infusion_max_rate} ${drug.dose_unit}) است.`
+    );
+  }
+  return result;
+}
+
+function calcInfusionFixedRate(drug, bagTotalMg, bagTotalML, targetMgPerHr, dropFactor) {
+  if (!bagTotalMg || !bagTotalML)
+    throw new CalculationError("مقدار دارو و حجم کل کیسه برای محاسبه mL/hr لازم است.");
+  const bagConcMgPerML = bagTotalMg / bagTotalML;
+  const rateMgHr = targetMgPerHr || drug.dose_value;
+  const mLPerHr = rateMgHr / bagConcMgPerML;
+  const gttMin = gttPerMinFromMLHr(mLPerHr, dropFactor);
+  return {
+    drug_name: drug.name_en,
+    dose_type: drug.dose_type,
+    computed_dose_value: rateMgHr,
+    computed_dose_unit: "mg/hr",
+    volume_to_draw_mL: null,
+    infusion_rate_mL_hr: Math.round(mLPerHr * 100) / 100,
+    gtt_per_min: gttMin,
+    is_above_max: false,
+    max_reference: null,
+    warnings: [],
+  };
+}
+
+function calculateDose(drug, params) {
+  const doseType = drug.dose_type;
+  if (doseType === "weight_based_bolus") {
+    return calcWeightBasedBolus(drug, params.weight_kg);
+  } else if (doseType === "fixed_bolus") {
+    return calcFixedBolus(drug);
+  } else if (doseType === "infusion_weight_rate") {
+    return calcInfusionWeightRate(
+      drug,
+      params.weight_kg,
+      params.target_rate || drug.dose_value,
+      params.bag_total_mg,
+      params.bag_total_mL,
+      params.drop_factor
+    );
+  } else if (doseType === "infusion_fixed_rate") {
+    return calcInfusionFixedRate(
+      drug,
+      params.bag_total_mg,
+      params.bag_total_mL,
+      params.target_rate,
+      params.drop_factor
+    );
+  } else if (doseType === "oral_fixed") {
+    return {
+      drug_name: drug.name_en,
+      dose_type: doseType,
+      computed_dose_value: drug.dose_value,
+      computed_dose_unit: drug.dose_unit,
+      volume_to_draw_mL: null,
+      infusion_rate_mL_hr: null,
+      gtt_per_min: null,
+      is_above_max: false,
+      max_reference: null,
+      warnings: ["مسیر خوراکی — محاسبه‌ی انفوزیون وریدی برای این دارو کاربرد ندارد."],
+    };
+  }
+  throw new CalculationError(`نوع دوز ناشناخته: ${doseType}`);
+}
+
+</script>
+<script>
+// ---------------- Router ----------------
+const app = document.getElementById("app");
+
+function route() {
+  const hash = window.location.hash || "#/";
+  const parts = hash.replace(/^#\//, "").split("/").filter(Boolean);
+
+  if (parts.length === 0) {
+    renderHome();
+  } else if (parts[0] === "category" && parts[1]) {
+    renderCategory(parts[1]);
+  } else if (parts[0] === "drug" && parts[1]) {
+    renderDrugDetail(parseInt(parts[1], 10));
+  } else {
+    renderHome();
+  }
+  window.scrollTo(0, 0);
+}
+window.addEventListener("hashchange", route);
+window.addEventListener("DOMContentLoaded", () => {
+  route();
+  registerServiceWorker();
+  updateOnlineBadge();
+});
+window.addEventListener("online", updateOnlineBadge);
+window.addEventListener("offline", updateOnlineBadge);
+
+function updateOnlineBadge() {
+  const el = document.getElementById("online-badge");
+  if (!el) return;
+  el.textContent = navigator.onLine ? "" : "⚠ آفلاین — از داده‌های ذخیره‌شده استفاده می‌شود";
+}
+
+function esc(s) {
+  const div = document.createElement("div");
+  div.textContent = s === null || s === undefined ? "" : String(s);
+  return div.innerHTML;
+}
+
+// ---------------- Home ----------------
+function renderHome() {
+  const counts = {};
+  Object.keys(CATEGORY_LABELS).forEach((k) => {
+    counts[k] = DRUGS.filter((d) => d.category === k).length;
+  });
+
+  app.innerHTML = `
+    <section class="hero">
+      <p class="hero-eyebrow">مهندسی دقیق دوز و قطره — Microdrip Engine</p>
+      <h1 class="hero-title">هر دارو، یک پروفایل کامل.<br>هر محاسبه، یک عدد قابل اعتماد.</h1>
+      <p class="hero-sub">فرم دارو، رقیق‌سازی، مسیر تزریق، و نرخ قطره در میکروست — همه در یک نگاه، پیش از اینکه سرنگ را برداری.</p>
+    </section>
+
+    <section class="cat-grid">
+      ${Object.entries(CATEGORY_LABELS).map(([key, lbl]) => `
+        <a href="#/category/${key}" class="cat-card cat-${key}">
+          <div class="cat-card-top">
+            <span class="cat-count">${counts[key]}</span>
+            <span class="cat-count-label">دارو</span>
+          </div>
+          <h2 class="cat-fa">${esc(lbl.fa)}</h2>
+          <p class="cat-en">${esc(lbl.en)}</p>
+          <span class="cat-cta">مشاهده لیست ←</span>
+        </a>
+      `).join("")}
+    </section>
+
+    <section class="how">
+      <h3>روی هر دارو کلیک کن، این‌ها را می‌بینی:</h3>
+      <ul class="how-list">
+        <li><b>فرم دارو</b> — ویال، آمپول، قرص یا پمپ بلوس</li>
+        <li><b>رقیق‌سازی</b> — با کدام سرم و به چه حجمی</li>
+        <li><b>مسیر تزریق</b> — بلوس مستقیم، انفوزیون، یا هر دو</li>
+        <li><b>عوارض مسمومیت</b> — علائم بالینی که باید مراقبش باشی</li>
+        <li><b>قطره‌شمار میکروست</b> — gtt/min مهندسی‌شده به‌صورت زنده</li>
+      </ul>
+    </section>
+  `;
+}
+
+// ---------------- Category ----------------
+function renderCategory(cat) {
+  const lbl = CATEGORY_LABELS[cat];
+  if (!lbl) { renderHome(); return; }
+  const drugs = DRUGS.filter((d) => d.category === cat).sort((a, b) => a.name_en.localeCompare(b.name_en));
+
+  app.innerHTML = `
+    <a href="#/" class="back-link">← بازگشت به دسته‌ها</a>
+    <header class="cat-header cat-${cat}">
+      <p class="cat-header-en">${esc(lbl.en)}</p>
+      <h1>${esc(lbl.fa)}</h1>
+    </header>
+    <div class="drug-list">
+      ${drugs.map((d) => `
+        <a href="#/drug/${d.id}" class="drug-row">
+          <div class="drug-row-main">
+            <span class="drug-name-fa">${esc(d.name_fa)}</span>
+            <span class="drug-name-en">${esc(d.name_en)}</span>
+          </div>
+          <div class="drug-row-meta">
+            <span class="pill pill-form">${esc(d.form)}</span>
+            ${d.drug_class ? `<span class="pill pill-class">${esc(d.drug_class)}</span>` : ""}
+          </div>
+          <span class="drug-row-arrow">←</span>
+        </a>
+      `).join("")}
+    </div>
+  `;
+}
+
+// ---------------- Drug detail ----------------
+const ROUTE_LABELS_FA = {
+  iv_push_bolus: "بلوس وریدی مستقیم",
+  iv_infusion: "انفوزیون وریدی",
+  iv_push_or_infusion: "بلوس مستقیم یا انفوزیون",
+  oral: "خوراکی",
+};
+
+function renderDrugDetail(id) {
+  const drug = DRUGS.find((d) => d.id === id);
+  if (!drug) { app.innerHTML = `<p>دارو پیدا نشد.</p>`; return; }
+  const lbl = CATEGORY_LABELS[drug.category];
+
+  app.innerHTML = `
+    <a href="#/category/${drug.category}" class="back-link">← بازگشت به ${esc(lbl.fa)}</a>
+    <header class="drug-header cat-${drug.category}">
+      <p class="drug-header-en">${esc(drug.name_en)}${drug.drug_class ? " · " + esc(drug.drug_class) : ""}</p>
+      <h1>${esc(drug.name_fa)}</h1>
+    </header>
+
+    <div class="profile-grid">
+      <section class="profile-card">
+        <h3 class="profile-card-title">۱ · شکل فیزیکی دارو</h3>
+        <dl class="kv">
+          <div><dt>فرم دارو</dt><dd>${esc(drug.form)}</dd></div>
+          <div><dt>غلظت (برچسب)</dt><dd class="mono">${esc(drug.concentration_value)} ${esc(drug.concentration_unit)}</dd></div>
+          <div><dt>غلظت مؤثر (برای محاسبه)</dt><dd class="mono">${esc(drug.effective_conc_value)} ${esc(drug.effective_conc_unit)}</dd></div>
+          <div><dt>مسیر تجویز</dt><dd>${esc(ROUTE_LABELS_FA[drug.route] || drug.route)}</dd></div>
+        </dl>
+      </section>
+
+      <section class="profile-card">
+        <h3 class="profile-card-title">۲ · رقیق‌سازی و سرم حامل</h3>
+        ${drug.needs_reconstitution ? `
+          <dl class="kv">
+            <div><dt>حلال بازسازی</dt><dd>${esc(drug.diluent)}</dd></div>
+            <div><dt>حجم بازسازی</dt><dd class="mono">${esc(drug.reconstitution_volume_mL)} mL</dd></div>
+            ${drug.reconstitution_note ? `<div class="kv-note">${esc(drug.reconstitution_note)}</div>` : ""}
+          </dl>
+        ` : `<p class="muted">نیازی به بازسازی پودر ندارد.</p>`}
+        ${drug.carrier_fluid ? `
+          <div class="carrier-box">
+            <span class="carrier-label">سرم حامل برای انفوزیون</span>
+            <span class="carrier-value">${esc(drug.carrier_fluid)}</span>
+          </div>
+        ` : ""}
+      </section>
+
+      <section class="profile-card">
+        <h3 class="profile-card-title">۳ · بازه دوز مرجع</h3>
+        <dl class="kv">
+          <div><dt>دوز استاندارد</dt><dd class="mono">${esc(drug.dose_value)} ${esc(drug.dose_unit)}</dd></div>
+          ${drug.dose_max_value ? `<div><dt>سقف مجاز</dt><dd class="mono warn-ink">${esc(drug.dose_max_value)} ${esc(drug.dose_max_unit)}</dd></div>` : ""}
+          ${(drug.infusion_min_rate && drug.infusion_max_rate) ? `<div><dt>بازه انفوزیون</dt><dd class="mono">${esc(drug.infusion_min_rate)} – ${esc(drug.infusion_max_rate)} ${esc(drug.dose_unit)}</dd></div>` : ""}
+        </dl>
+        ${drug.onset_note ? `<p class="onset-note">${esc(drug.onset_note)}</p>` : ""}
+      </section>
+
+      <section class="profile-card danger-card">
+        <h3 class="profile-card-title">۴ · علائم مسمومیت / عوارض حاد</h3>
+        <p>${esc(drug.toxicity_signs)}</p>
+        ${drug.key_warning ? `<div class="key-warning"><span class="key-warning-icon">⚠</span><span>${esc(drug.key_warning)}</span></div>` : ""}
+      </section>
+    </div>
+
+    ${drug.route !== "oral" ? renderGeneralDripPanel() : ""}
+    ${drug.route !== "oral" ? renderDoseCalcPanel(drug) : ""}
+  `;
+
+  if (drug.route !== "oral") {
+    wireGeneralDripCalc();
+    wireDoseCalc(drug);
+  }
+}
+
+function renderGeneralDripPanel() {
+  return `
+    <section class="calc-panel general-drip-panel">
+      <h2 class="calc-title">قطره‌شمار عمومی میکروست</h2>
+      <p class="calc-sub">فرمول پایه — کار می‌کند برای هر نوع انفوزیون این دارو: gtt/min = (حجم × ضریب قطره) ÷ زمان(دقیقه)</p>
+      <div class="calc-body">
+        <div class="calc-inputs">
+          <label class="field"><span>حجم کل انفوزیون (mL)</span><input type="number" id="gv-volume" inputmode="decimal" step="1" min="1" placeholder="مثلاً ۱۰۰"></label>
+          <label class="field"><span>مدت زمان تجویز (دقیقه)</span><input type="number" id="gv-time" inputmode="decimal" step="1" min="1" placeholder="مثلاً ۳۰"></label>
+          <label class="field"><span>ضریب قطره‌ست (gtt/mL) — میکروست = ۶۰</span><input type="number" id="gv-factor" inputmode="decimal" step="1" value="60"></label>
+          <button id="btn-gv-calc" class="btn-calc">محاسبه قطره در دقیقه</button>
+        </div>
+        <div class="calc-output" id="gv-output"><div class="output-placeholder">حجم و زمان انفوزیون را وارد کن.</div></div>
+        <div class="drip-gauge-wrap">
+          <svg class="drip-gauge" viewBox="0 0 90 140" width="90" height="140" aria-hidden="true">
+            <path d="M45 6 C45 6 18 55 18 88 C18 112 30 130 45 130 C60 130 72 112 72 88 C72 55 45 6 45 6 Z" fill="none" stroke="#C7CDD6" stroke-width="2.5"/>
+            <clipPath id="chamberClipGv"><path d="M45 6 C45 6 18 55 18 88 C18 112 30 130 45 130 C60 130 72 112 72 88 C72 55 45 6 45 6 Z"/></clipPath>
+            <rect id="fillRectGv" x="18" y="130" width="54" height="0" fill="#6D3FC0" clip-path="url(#chamberClipGv)"/>
+            <circle id="dropGv" cx="45" cy="20" r="4.5" fill="#6D3FC0" opacity="0"/>
+          </svg>
+          <div class="drip-readout"><span class="drip-readout-num" id="gtt-readout-gv">—</span><span class="drip-readout-label">gtt/min</span></div>
+        </div>
+      </div>
+    </section>
+  `;
+}
+
+function renderDoseCalcPanel(drug) {
+  if (!["weight_based_bolus", "fixed_bolus", "infusion_weight_rate", "infusion_fixed_rate"].includes(drug.dose_type)) return "";
+
+  let inputsHtml = "";
+  if (drug.dose_type === "weight_based_bolus") {
+    inputsHtml = `<label class="field"><span>وزن بیمار (kg)</span><input type="number" id="in-weight" inputmode="decimal" step="0.1" min="0.1" placeholder="مثلاً ۷۰"></label>`;
+  } else if (drug.dose_type === "infusion_weight_rate" || drug.dose_type === "infusion_fixed_rate") {
+    if (drug.dose_type === "infusion_weight_rate") {
+      inputsHtml += `<label class="field"><span>وزن بیمار (kg)</span><input type="number" id="in-weight" inputmode="decimal" step="0.1" min="0.1" placeholder="مثلاً ۷۰"></label>`;
+    }
+    inputsHtml += `
+      <label class="field"><span>نرخ هدف (${esc(drug.dose_unit)})</span><input type="number" id="in-rate" inputmode="decimal" step="0.01" placeholder="${esc(drug.dose_value)}" value="${esc(drug.dose_value)}"></label>
+      <label class="field"><span>مقدار دارو در کیسه (mg)</span><input type="number" id="in-bag-mg" inputmode="decimal" step="0.1" placeholder="مثلاً ۴"></label>
+      <label class="field"><span>حجم کل کیسه (mL)</span><input type="number" id="in-bag-ml" inputmode="decimal" step="1" placeholder="مثلاً ۲۵۰"></label>
+    `;
+  }
+
+  return `
+    <section class="calc-panel" data-dose-type="${drug.dose_type}" data-drug-id="${drug.id}">
+      <h2 class="calc-title">محاسبه‌گر دوز اختصاصی این دارو</h2>
+      <div class="calc-body">
+        <div class="calc-inputs">${inputsHtml}<button id="btn-calc" class="btn-calc">محاسبه کن</button></div>
+        <div class="calc-output" id="calc-output"><div class="output-placeholder">مقادیر را وارد کن و «محاسبه کن» را بزن.</div></div>
+        <div class="drip-gauge-wrap">
+          <svg class="drip-gauge" viewBox="0 0 90 140" width="90" height="140" aria-hidden="true">
+            <path d="M45 6 C45 6 18 55 18 88 C18 112 30 130 45 130 C60 130 72 112 72 88 C72 55 45 6 45 6 Z" fill="none" stroke="#C7CDD6" stroke-width="2.5"/>
+            <clipPath id="chamberClip"><path d="M45 6 C45 6 18 55 18 88 C18 112 30 130 45 130 C60 130 72 112 72 88 C72 55 45 6 45 6 Z"/></clipPath>
+            <rect id="fillRect" x="18" y="130" width="54" height="0" fill="#3B82C4" clip-path="url(#chamberClip)"/>
+            <circle id="drop" cx="45" cy="20" r="4.5" fill="#3B82C4" opacity="0"/>
+          </svg>
+          <div class="drip-readout"><span class="drip-readout-num" id="gtt-readout">—</span><span class="drip-readout-label">gtt/min</span></div>
+        </div>
+      </div>
+    </section>
+  `;
+}
+
+// ---------------- Drip gauge controller (reusable) ----------------
+const CHAMBER_TOP = 20, CHAMBER_BOTTOM = 130, CHAMBER_MAX_H = 100;
+
+function makeGaugeController(fillId, dropId, readoutId) {
+  let timer = null;
+  return function update(gttPerMin) {
+    const fillRect = document.getElementById(fillId);
+    const dropCircle = document.getElementById(dropId);
+    const readout = document.getElementById(readoutId);
+    if (!fillRect || !dropCircle || !readout) return;
+    clearInterval(timer);
+    dropCircle.style.opacity = 0;
+
+    if (!gttPerMin || gttPerMin <= 0) {
+      fillRect.setAttribute("height", 0);
+      fillRect.setAttribute("y", CHAMBER_BOTTOM);
+      readout.textContent = "—";
+      return;
+    }
+    readout.textContent = gttPerMin.toFixed(1);
+    const fillRatio = Math.min(gttPerMin / 100, 1);
+    const h = fillRatio * CHAMBER_MAX_H;
+    fillRect.setAttribute("height", h);
+    fillRect.setAttribute("y", CHAMBER_BOTTOM - h);
+
+    const secondsPerDrop = 60 / gttPerMin;
+    const animMs = Math.max(350, Math.min(secondsPerDrop * 1000, 2500));
+    function fall() {
+      dropCircle.style.transition = "none";
+      dropCircle.setAttribute("cy", CHAMBER_TOP);
+      dropCircle.style.opacity = 1;
+      void dropCircle.getBoundingClientRect();
+      dropCircle.style.transition = `cy ${animMs}ms linear, opacity ${animMs}ms linear`;
+      dropCircle.setAttribute("cy", 88);
+      setTimeout(() => { dropCircle.style.opacity = 0; }, animMs - 40);
+    }
+    fall();
+    timer = setInterval(fall, animMs);
+  };
+}
+
+function fmt(n, digits = 2) {
+  if (n === null || n === undefined) return "—";
+  return Number(n).toLocaleString("en-US", { maximumFractionDigits: digits });
+}
+function row(label, value) {
+  return `<div class="out-row"><span class="out-label">${label}</span><span class="out-value">${value}</span></div>`;
+}
+
+function wireGeneralDripCalc() {
+  const btn = document.getElementById("btn-gv-calc");
+  if (!btn) return;
+  const output = document.getElementById("gv-output");
+  const updateGauge = makeGaugeController("fillRectGv", "dropGv", "gtt-readout-gv");
+
+  btn.addEventListener("click", () => {
+    const volumeML = parseFloat(document.getElementById("gv-volume").value);
+    const timeMinutes = parseFloat(document.getElementById("gv-time").value);
+    const dropFactor = parseFloat(document.getElementById("gv-factor").value) || 60;
+    try {
+      const data = calcGttFromVolumeTime(volumeML, timeMinutes, dropFactor);
+      output.innerHTML = row("قطره در دقیقه", fmt(data.gtt_per_min, 1) + " gtt/min") + row("معادل نرخ", fmt(data.mL_per_hr, 1) + " mL/hr");
+      updateGauge(data.gtt_per_min);
+    } catch (e) {
+      output.innerHTML = `<div class="out-warning out-danger">${esc(e.message)}</div>`;
+      updateGauge(null);
+    }
+  });
+}
+
+function wireDoseCalc(drug) {
+  const btn = document.getElementById("btn-calc");
+  if (!btn) return;
+  const output = document.getElementById("calc-output");
+  const updateGauge = makeGaugeController("fillRect", "drop", "gtt-readout");
+
+  function val(id) {
+    const el = document.getElementById(id);
+    return el ? parseFloat(el.value) : null;
+  }
+
+  btn.addEventListener("click", () => {
+    const params = {};
+    if (drug.dose_type === "weight_based_bolus") {
+      params.weight_kg = val("in-weight");
+    } else if (drug.dose_type === "infusion_weight_rate") {
+      params.weight_kg = val("in-weight");
+      params.target_rate = val("in-rate");
+      params.bag_total_mg = val("in-bag-mg");
+      params.bag_total_mL = val("in-bag-ml");
+    } else if (drug.dose_type === "infusion_fixed_rate") {
+      params.target_rate = val("in-rate");
+      params.bag_total_mg = val("in-bag-mg");
+      params.bag_total_mL = val("in-bag-ml");
+    }
+
+    try {
+      const data = calculateDose(drug, params);
+      let rows = "";
+      if (data.volume_to_draw_mL !== null) rows += row("حجم برداشت از ویال/آمپول", fmt(data.volume_to_draw_mL) + " mL");
+      if (data.computed_dose_value !== null) rows += row("دوز محاسبه‌شده", fmt(data.computed_dose_value) + " " + (data.computed_dose_unit || ""));
+      if (data.infusion_rate_mL_hr !== null) rows += row("نرخ انفوزیون", fmt(data.infusion_rate_mL_hr) + " mL/hr");
+      if (data.gtt_per_min !== null) rows += row("قطره در دقیقه (میکروست)", fmt(data.gtt_per_min, 1) + " gtt/min");
+      let warnHtml = "";
+      (data.warnings || []).forEach((w) => {
+        warnHtml += `<div class="out-warning ${data.is_above_max ? "out-danger" : ""}">${esc(w)}</div>`;
+      });
+      output.innerHTML = rows + warnHtml || `<div class="output-placeholder">داده‌ای برای نمایش نیست.</div>`;
+      updateGauge(data.gtt_per_min);
+    } catch (e) {
+      output.innerHTML = `<div class="out-warning out-danger">${esc(e.message)}</div>`;
+      updateGauge(null);
+    }
+  });
+}
+
+// ---------------- Service worker registration ----------------
+function registerServiceWorker() {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  }
+}
+
+</script>
+</body>
+</html>
